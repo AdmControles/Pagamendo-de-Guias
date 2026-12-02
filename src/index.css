@@ -1,0 +1,71 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", "Public Sans", system-ui, sans-serif;
+  --font-sans: "Public Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --page: #0e141a;
+  --surface: #111820;
+  --surface-raised: #1b2530;
+  --surface-hover: #202c38;
+  --border: #2a3948;
+  --text: #e8edf3;
+  --muted: #91a1b1;
+  --blue: #3694ff;
+  --blue-bg: #1b3550;
+  --blue-border: #29598a;
+  --orange: #ff3621;
+  --orange-hover: #e82d1a;
+  --emerald: #22c55e;
+  --shadow: 0 18px 50px #0008;
+}
+
+body.light {
+  color-scheme: light;
+  --page: #f5f7fa;
+  --surface: #ffffff;
+  --surface-raised: #f0f3f7;
+  --surface-hover: #e9eef4;
+  --border: #d5dde6;
+  --text: #1c2733;
+  --muted: #637386;
+  --blue: #1269c7;
+  --blue-bg: #e5f1ff;
+  --blue-border: #9bc5f4;
+  --orange: #ff3621;
+  --orange-hover: #e82d1a;
+  --emerald: #15803d;
+  --shadow: 0 18px 50px #18283a24;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    min-width: 360px;
+    background-color: var(--page);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}

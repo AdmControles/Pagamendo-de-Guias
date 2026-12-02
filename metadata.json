@@ -1,0 +1,6 @@
+{
+  "name": "Consulta IPTU Floripa — Guia Única 20%",
+  "description": "Automação do portal tributário de Florianópolis para consultar a Guia Única 20% com menor data de vencimento.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
