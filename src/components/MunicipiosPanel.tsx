@@ -32,14 +32,49 @@ export function MunicipiosPanel({
   loadingCity,
 }: MunicipiosPanelProps) {
   if (collapsed) {
-    return null;
+    return (
+      <aside
+        aria-label="Cidades recolhido"
+        className="flex min-h-0 w-[44px] flex-col items-center border-r border-[var(--border)] bg-[var(--surface)]"
+      >
+        <div className="flex min-h-10 w-full items-center justify-center border-b border-[var(--border)]">
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label="Expandir painel de cidades"
+            title="Expandir painel de cidades"
+            className="inline-grid h-8 w-8 place-items-center rounded-md border border-transparent text-[var(--muted)] transition-colors hover:border-[var(--border)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+          >
+            <PanelLeft className="h-[17px] w-[17px]" strokeWidth={1.7} />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          aria-label="Abrir lista de cidades"
+          title="Abrir lista de cidades"
+          className="flex w-full flex-1 flex-col items-center gap-3 pt-4 text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+        >
+          <MapPin className="h-4 w-4 shrink-0" strokeWidth={1.7} />
+          <span className="[writing-mode:vertical-rl] rotate-180 text-[11px] font-semibold tracking-[0.06em] uppercase">
+            Cidades
+          </span>
+        </button>
+      </aside>
+    );
   }
 
   const normalizedFilter = filterText.trim().toLowerCase();
   const filteredCities = cities.filter((c) => {
     if (!normalizedFilter) return true;
     const summary = citySummaries[c.id];
-    return `${c.nome}/${c.uf} ${c.nome} ${c.uf} ${c.inscricaoPadrao ?? ''} ${summary?.titular ?? ''}`
+    const titularesText = c.titulares.map((t) => `${t.documento} ${t.titular}`).join(' ');
+    const imoveisText = c.imoveis
+      .slice(0, 50)
+      .map((im) => `${im.cadastroPrefeitura} ${im.nomeImovel}`)
+      .join(' ');
+    return `${c.nome}/${c.uf} ${c.nome} ${c.uf} ${c.inscricaoPadrao ?? ''} ${summary?.titular ?? ''} ${titularesText} ${imoveisText}`
       .toLowerCase()
       .includes(normalizedFilter);
   });

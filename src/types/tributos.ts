@@ -69,3 +69,34 @@ export interface EmissaoGuiaResponse {
   dataVencimento: string | null;
   qrCodePix: string | null;
 }
+
+export type MunicipioLiveStatus = 'COM_GUIAS' | 'SEM_GUIAS' | 'BLOQUEIO_EMISSAO';
+
+export interface GuiaMunicipioItem {
+  tributo: string;
+  parcela: string;
+  vencimento: string;
+  valor: number;
+  situacao: string;
+}
+
+export interface ConsultaMunicipioResponse {
+  cityId: string;
+  cityNomeUf: string;
+  portalUrl: string;
+  sistema: string;
+  identificadorConsultado: string;
+  tipoIdentificador: 'CADASTRO_IMOVEL' | 'CNPJ_CPF';
+  status: MunicipioLiveStatus;
+  chegouNaAbaGuias: boolean;
+  contribuinte: string | null;
+  cadastroRetornado: string | null;
+  endereco: string | null;
+  valorDevidoTotal: number;
+  valorAPagar: number;
+  qtdGuias: number;
+  guias: GuiaMunicipioItem[];
+  mensagemPortal: string;
+  consultadoEm: string;
+}
+

@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   BookOpen,
+  ClipboardList,
   Download,
   GitFork,
   LayoutGrid,
@@ -12,6 +13,7 @@ import {
 export type NavTabId =
   | 'workspace'
   | 'dashboard'
+  | 'consultas'
   | 'arquitetura'
   | 'download'
   | 'migrar'
@@ -27,6 +29,7 @@ interface NavItem {
 const PRIMARY_ITEMS: NavItem[] = [
   { id: 'workspace', label: 'Pagamento de Guias', icon: LayoutGrid },
   { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
+  { id: 'consultas', label: 'Consultas', icon: ClipboardList },
   { id: 'arquitetura', label: 'Arquitetura', icon: GitFork },
   { id: 'download', label: 'Download', icon: Download },
   { id: 'migrar', label: 'Migrar', icon: ArrowLeftRight },

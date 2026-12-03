@@ -10,6 +10,7 @@ import {
   QrCode,
   Search,
 } from 'lucide-react';
+import type { ImovelPlanilha, TitularVinculado } from '../data/cities.ts';
 import type {
   ConsultaGuiaResponse,
   EmissaoGuiaResponse,
@@ -29,6 +30,8 @@ interface FloripaWorkspaceViewProps {
   loading: boolean;
   error: string | null;
   data: ConsultaGuiaResponse | null;
+  titulares: TitularVinculado[];
+  imoveis?: ImovelPlanilha[];
   emissoesByDebito: Record<number, EmissaoGuiaResponse>;
   emitindoDebitoId: number | null;
   emissaoErroByDebito: Record<number, string>;
@@ -42,6 +45,8 @@ export function FloripaWorkspaceView({
   loading,
   error,
   data,
+  titulares,
+  imoveis = [],
   emissoesByDebito,
   emitindoDebitoId,
   emissaoErroByDebito,
@@ -305,7 +310,9 @@ export function FloripaWorkspaceView({
                     {formatBRL(data.valorTotal)}
                   </p>
                   <p className="text-[12px] text-[var(--muted)]">
-                    IPTU + Taxas
+                    {!data.guiaIptu && !data.guiaTcrs
+                      ? 'Sem guias — aba de guias acessada sem pendências em aberto'
+                      : 'IPTU + Taxas'}
                   </p>
                 </div>
 
@@ -401,9 +408,79 @@ export function FloripaWorkspaceView({
 
         {/* Conteúdo abaixo só aparece quando o usuário clica em Expandir */}
         {!loading && data && expanded && (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {renderExpandedItem('IPTU', data.guiaIptu)}
-            {renderExpandedItem('Taxas (TCRS)', data.guiaTcrs)}
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {renderExpandedItem('IPTU', data.guiaIptu)}
+              {renderExpandedItem('Taxas (TCRS)', data.guiaTcrs)}
+            </div>
+
+            {imoveis.length > 0 && (
+              <section className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
+                <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-raised)] px-4 py-2.5">
+                  <p className="text-[12px] font-medium text-[var(--text)]">
+                    Imóveis da Planilha em Florianópolis (Nº Cadastro Prefeitura)
+                  </p>
+                  <span className="font-mono text-[11px] tabular-nums text-[var(--muted)]">
+                    {imoveis.length} {imoveis.length === 1 ? 'imóvel' : 'imóveis'}
+                  </span>
+                </div>
+                <div className="max-h-64 divide-y divide-[var(--border)] overflow-y-auto">
+                  {imoveis.map((im, idx) => (
+                    <div
+                      key={`${im.cadastroPrefeitura}-${im.matricula}-${idx}`}
+                      className="flex flex-col justify-between gap-2 px-4 py-2.5 text-[12px] sm:flex-row sm:items-center"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-[var(--text)]">{im.nomeImovel}</p>
+                        <p className="text-[11px] text-[var(--muted)]">
+                          {im.situacao || '—'} · Matrícula: {im.matricula || '—'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span className="font-mono tabular-nums text-[var(--muted)]">
+                          {im.cadastroPrefeitura || '—'}
+                        </span>
+                        {im.cadastroPrefeitura && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onInscricaoChange(formatInscricaoInput(im.cadastroPrefeitura));
+                              onConsultar(im.cadastroPrefeitura);
+                            }}
+                            className="rounded border border-[var(--border)] bg-[var(--surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--blue)] hover:bg-[var(--blue-bg)]"
+                          >
+                            Consultar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {titulares.length > 0 && (
+              <section className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
+                <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-raised)] px-4 py-2.5">
+                  <p className="text-[12px] font-medium text-[var(--text)]">
+                    Outros CNPJs / CPFs cadastrados em Florianópolis (consulta pública exige Inscrição Imobiliária acima)
+                  </p>
+                </div>
+                <div className="divide-y divide-[var(--border)]">
+                  {titulares.map((t, idx) => (
+                    <div
+                      key={`${t.documento}-${idx}`}
+                      className="flex flex-col justify-between gap-1 px-4 py-2.5 text-[12px] sm:flex-row sm:items-center"
+                    >
+                      <span className="font-medium text-[var(--text)]">{t.titular}</span>
+                      <span className="font-mono tabular-nums text-[var(--muted)]">
+                        {t.documento}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
         )}
       </div>

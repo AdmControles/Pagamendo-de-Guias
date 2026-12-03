@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppSidebar, type NavTabId } from './components/AppSidebar.tsx';
 import { AppTopBar } from './components/AppTopBar.tsx';
+import { ConsultasTabView } from './components/ConsultasTabView.tsx';
 import { DashboardTabView } from './components/DashboardTabView.tsx';
 import { DownloadTabView } from './components/DownloadTabView.tsx';
 import { FloripaWorkspaceView } from './components/FloripaWorkspaceView.tsx';
 import { MunicipiosPanel, type CitySummaryInfo } from './components/MunicipiosPanel.tsx';
+import { PortalMunicipioWorkspaceView } from './components/PortalMunicipioWorkspaceView.tsx';
 import { SuggestionsModal } from './components/SuggestionsModal.tsx';
 import { CITIES } from './data/cities.ts';
 import type {
   ConsultaGuiaResponse,
+  ConsultaMunicipioResponse,
   EmissaoGuiaResponse,
   LancamentoItem,
 } from './types/tributos.ts';
@@ -19,6 +22,7 @@ const DEFAULT_INSCRICAO = '51.67.067.0627.001.047';
 const TAB_LABELS: Record<NavTabId, string> = {
   workspace: 'Pagamento de Guias',
   dashboard: 'Dashboard',
+  consultas: 'Consultas',
   arquitetura: 'Arquitetura',
   download: 'Download',
   migrar: 'Migrar',
@@ -44,6 +48,14 @@ export default function App() {
   const [emitindoDebitoId, setEmitindoDebitoId] = useState<number | null>(null);
   const [emissoesByDebito, setEmissoesByDebito] = useState<Record<number, EmissaoGuiaResponse>>({});
   const [emissaoErroByDebito, setEmissaoErroByDebito] = useState<Record<number, string>>({});
+
+  const [liveMunicipios, setLiveMunicipios] = useState<
+    Record<string, ConsultaMunicipioResponse | undefined>
+  >({});
+  const [liveMunicipioLoading, setLiveMunicipioLoading] = useState<Record<string, boolean>>({});
+  const [liveMunicipioErrors, setLiveMunicipioErrors] = useState<
+    Record<string, string | undefined>
+  >({});
 
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -89,21 +101,64 @@ export default function App() {
     }
   }, []);
 
+  const consultarMunicipio = useCallback(async (cityId: string, identificador: string) => {
+    const trimmed = identificador.trim();
+    if (!cityId || !trimmed) return;
+
+    setLiveMunicipioLoading((prev) => ({ ...prev, [cityId]: true }));
+    setLiveMunicipioErrors((prev) => {
+      const next = { ...prev };
+      delete next[cityId];
+      return next;
+    });
+
+    try {
+      const response = await fetch('/api/consultar-municipio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cityId, identificador: trimmed }),
+      });
+      const payload = (await response.json()) as ConsultaMunicipioResponse & { error?: string };
+      if (!response.ok) {
+        throw new Error(payload.error || 'Falha ao consultar o portal municipal.');
+      }
+      setLiveMunicipios((prev) => ({ ...prev, [cityId]: payload }));
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Falha de comunicação ao consultar o portal municipal.';
+      setLiveMunicipioErrors((prev) => ({ ...prev, [cityId]: message }));
+    } finally {
+      setLiveMunicipioLoading((prev) => ({ ...prev, [cityId]: false }));
+    }
+  }, []);
+
   useEffect(() => {
     void consultarFloripa(DEFAULT_INSCRICAO);
-  }, [consultarFloripa]);
+    void consultarMunicipio('duque-de-caxias-rj', '4961279');
+    void consultarMunicipio('gaurama-rs', '01.838.723/0228-72');
+    void consultarMunicipio('campo-grande-ms', '16100010023');
+  }, [consultarFloripa, consultarMunicipio]);
 
   const citySummaries = useMemo((): Record<string, CitySummaryInfo> => {
-    if (!data) return {};
-    const qtdGuias = [data.guiaIptu, data.guiaTcrs].filter(Boolean).length;
-    return {
-      florianopolis: {
+    const map: Record<string, CitySummaryInfo> = {};
+    if (data) {
+      const qtdGuias = [data.guiaIptu, data.guiaTcrs].filter(Boolean).length;
+      map.florianopolis = {
         valorTotal: data.valorTotal,
         qtdGuias,
         titular: data.imovel.nomeContribuinte || null,
-      },
-    };
-  }, [data]);
+      };
+    }
+    for (const [cityId, res] of Object.entries(liveMunicipios)) {
+      if (!res) continue;
+      map[cityId] = {
+        valorTotal: res.valorAPagar,
+        qtdGuias: res.valorAPagar > 0 ? res.qtdGuias : 0,
+        titular: res.valorAPagar > 0 ? res.contribuinte : null,
+      };
+    }
+    return map;
+  }, [data, liveMunicipios]);
 
   function handleSelectCity(cityId: string) {
     if (activeTab === 'dashboard') {
@@ -125,7 +180,7 @@ export default function App() {
       }
       return;
     }
-    if (tab !== 'workspace') {
+    if (tab !== 'workspace' && tab !== 'consultas') {
       setToastMessage(`${TAB_LABELS[tab]} selecionado. Esta aba será configurada na próxima etapa.`);
     }
   }
@@ -178,16 +233,19 @@ export default function App() {
   }
 
   const selectedCity = selectedCityId ? CITIES.find((c) => c.id === selectedCityId) ?? null : null;
-  const showCityPanel =
-    !panelCollapsed && (activeTab === 'workspace' || activeTab === 'dashboard');
+  const hasCityPanel = activeTab === 'workspace' || activeTab === 'dashboard';
 
-  const desktopGridCols = navCollapsed
-    ? !showCityPanel
+  const desktopGridCols = !hasCityPanel
+    ? navCollapsed
       ? 'md:grid-cols-[64px_minmax(0,1fr)]'
-      : 'md:grid-cols-[64px_300px_minmax(0,1fr)] lg:grid-cols-[64px_330px_minmax(0,1fr)]'
-    : !showCityPanel
-      ? 'md:grid-cols-[240px_minmax(0,1fr)] lg:grid-cols-[270px_minmax(0,1fr)]'
-      : 'md:grid-cols-[240px_300px_minmax(0,1fr)] lg:grid-cols-[270px_330px_minmax(0,1fr)]';
+      : 'md:grid-cols-[240px_minmax(0,1fr)] lg:grid-cols-[270px_minmax(0,1fr)]'
+    : panelCollapsed
+      ? navCollapsed
+        ? 'md:grid-cols-[64px_44px_minmax(0,1fr)]'
+        : 'md:grid-cols-[240px_44px_minmax(0,1fr)] lg:grid-cols-[270px_44px_minmax(0,1fr)]'
+      : navCollapsed
+        ? 'md:grid-cols-[64px_300px_minmax(0,1fr)] lg:grid-cols-[64px_330px_minmax(0,1fr)]'
+        : 'md:grid-cols-[240px_300px_minmax(0,1fr)] lg:grid-cols-[270px_330px_minmax(0,1fr)]';
 
   return (
     <div className="grid h-screen w-full grid-rows-[48px_minmax(0,1fr)] overflow-hidden bg-[var(--page)] text-[var(--text)]">
@@ -226,7 +284,7 @@ export default function App() {
         </div>
 
         {/* Middle panel (desktop) */}
-        {showCityPanel && (
+        {hasCityPanel && (
           <div className="hidden min-h-0 md:contents">
             <MunicipiosPanel
               cities={CITIES}
@@ -234,7 +292,7 @@ export default function App() {
               onSelectCity={handleSelectCity}
               filterText={cityFilter}
               onFilterChange={setCityFilter}
-              collapsed={false}
+              collapsed={panelCollapsed}
               onToggleCollapse={() => setPanelCollapsed((prev) => !prev)}
               citySummaries={citySummaries}
               loadingCity={loading}
@@ -253,6 +311,20 @@ export default function App() {
               loading={loading}
               error={error}
               onRefresh={() => void consultarFloripa(inscricao)}
+            />
+          ) : activeTab === 'consultas' ? (
+            <ConsultasTabView
+              cities={CITIES}
+              floripaData={data}
+              floripaLoading={loading}
+              floripaLiveError={error}
+              liveMunicipios={liveMunicipios}
+              liveMunicipioErrors={liveMunicipioErrors}
+              globalSearch={globalSearch}
+              onOpenCityInPagamento={(cityId) => {
+                setActiveTab('workspace');
+                setSelectedCityId(cityId);
+              }}
             />
           ) : activeTab === 'download' ? (
             <DownloadTabView
@@ -299,7 +371,7 @@ export default function App() {
                 </span>
               </div>
 
-              {selectedCity.hasData ? (
+              {selectedCity.id === 'florianopolis' ? (
                 <div className="min-h-0 flex-1">
                   <FloripaWorkspaceView
                     inscricao={inscricao}
@@ -308,6 +380,8 @@ export default function App() {
                     loading={loading}
                     error={error}
                     data={data}
+                    titulares={selectedCity.titulares}
+                    imoveis={selectedCity.imoveis}
                     emissoesByDebito={emissoesByDebito}
                     emitindoDebitoId={emitindoDebitoId}
                     emissaoErroByDebito={emissaoErroByDebito}
@@ -315,15 +389,15 @@ export default function App() {
                   />
                 </div>
               ) : (
-                <div className="grid min-h-0 flex-1 place-items-center p-6">
-                  <section className="max-w-[420px] space-y-1.5 text-center">
-                    <h2 className="text-[15px] font-semibold text-[var(--text)]">
-                      {selectedCity.nome}/{selectedCity.uf}
-                    </h2>
-                    <p className="text-[13px] text-[var(--muted)]">
-                      Não há guias disponíveis.
-                    </p>
-                  </section>
+                <div className="min-h-0 flex-1">
+                  <PortalMunicipioWorkspaceView
+                    key={selectedCity.id}
+                    city={selectedCity}
+                    liveData={liveMunicipios[selectedCity.id] ?? null}
+                    loading={Boolean(liveMunicipioLoading[selectedCity.id])}
+                    error={liveMunicipioErrors[selectedCity.id] ?? null}
+                    onConsultar={(ident) => void consultarMunicipio(selectedCity.id, ident)}
+                  />
                 </div>
               )}
             </div>

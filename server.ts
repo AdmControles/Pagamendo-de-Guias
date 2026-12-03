@@ -4,6 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { consultarGuiaUnica20, emitirGuiaOficial } from './server/floripaTributos.ts';
+import {
+  consultarCampoGrande,
+  consultarDuqueDeCaxias,
+  consultarGaurama,
+} from './server/municipiosConectores.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -79,6 +84,45 @@ async function startServer() {
         err.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 502;
       res.status(status).json({
         error: err.message || 'Não foi possível gerar o boleto oficial agora. Tente em 1 minuto.',
+      });
+    }
+  });
+
+  app.post('/api/consultar-municipio', async (req, res) => {
+    const cityId = typeof req.body?.cityId === 'string' ? req.body.cityId.trim() : '';
+    const rawIdent =
+      typeof req.body?.identificador === 'string' ? req.body.identificador.trim() : '';
+
+    if (!cityId || !rawIdent || rawIdent.length > 40 || !/^[0-9A-Za-z.\-/\s]+$/.test(rawIdent)) {
+      res.status(400).json({
+        error: 'Informe um município e um identificador (Cadastro ou CPF/CNPJ) válidos.',
+      });
+      return;
+    }
+
+    try {
+      if (cityId === 'duque-de-caxias-rj') {
+        const result = await consultarDuqueDeCaxias(rawIdent);
+        res.json(result);
+        return;
+      }
+      if (cityId === 'gaurama-rs') {
+        const result = await consultarGaurama(rawIdent);
+        res.json(result);
+        return;
+      }
+      if (cityId === 'campo-grande-ms') {
+        const result = await consultarCampoGrande(rawIdent);
+        res.json(result);
+        return;
+      }
+      res.status(404).json({
+        error: 'Este município ainda não possui conector ao vivo habilitado.',
+      });
+    } catch (error) {
+      const err = error as Error;
+      res.status(502).json({
+        error: err.message || 'Falha ao consultar o portal municipal.',
       });
     }
   });

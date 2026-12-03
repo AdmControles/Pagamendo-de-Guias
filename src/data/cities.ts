@@ -1,12 +1,37 @@
+import { IMOVEIS_BY_CITY, IMOVEIS_CITIES, type ImovelPlanilha } from './imoveis.ts';
+
+export type { ImovelPlanilha };
+
+export interface TitularVinculado {
+  documento: string;
+  titular: string;
+}
+
+export type MunicipioConnectorId =
+  | 'floripa'
+  | 'duque-de-caxias'
+  | 'gaurama'
+  | 'campo-grande';
+
 export interface CityEntry {
   id: string;
   nome: string;
   uf: string;
   hasData: boolean;
+  connectorId: MunicipioConnectorId | null;
   inscricaoPadrao?: string;
+  titulares: TitularVinculado[];
+  imoveis: ImovelPlanilha[];
 }
 
-const RAW_CITIES: Array<[string, string]> = [
+const CONNECTED_PORTALS: Record<string, MunicipioConnectorId> = {
+  florianopolis: 'floripa',
+  'duque-de-caxias-rj': 'duque-de-caxias',
+  'gaurama-rs': 'gaurama',
+  'campo-grande-ms': 'campo-grande',
+};
+
+const BASE_CITIES: Array<[string, string]> = [
   ['Salvador', 'BA'],
   ['Campinas', 'SP'],
   ['Rio Verde', 'GO'],
@@ -63,6 +88,329 @@ const RAW_CITIES: Array<[string, string]> = [
   ['Quilombo', 'SC'],
 ];
 
+const TITULARES_RAW: Array<[string, string, string, string]> = [
+  ['Aparecida de Goiânia', 'GO', '01.838.723/0308-91', 'BRF S.A'],
+  ['Aragarças', 'GO', '83.568.147/0001-00', 'SADIA S.A 0001-94'],
+  ['Arceburgo', 'MG', '01.838.723/0192-27', 'BRF S.A'],
+  ['Arroio do Meio', 'RS', '01.838.723/0012-80', 'BRF S.A'],
+  ['Arroio do Meio', 'RS', '01.838.723/0018-75', 'BRF S.A'],
+  ['Bastos', 'SP', '45.710.423/0044-73', 'BRF PET - BASTOS'],
+  ['Bauru', 'SP', '01.838.723/0262-74', 'BRF S.A'],
+  ['Bauru', 'SP', '28.737.771/0001-85', 'ALIANZA TRUST RENDA IMOBILIARIA - FUNDO DE INVESTIMENTO IMOBILIARIO'],
+  ['Belford Roxo', 'RJ', '45.710.423/0055-26', 'BRF PET - BELFORD ROXO'],
+  ['Benevides', 'PA', '01.838.723/0263-55', 'BRF S.A'],
+  ['Biguaçu', 'SC', '45.710.423/0058-79', 'BRF PET - BIGUAÇU'],
+  ['Biguaçu', 'SC', '32.301.162/0001-56', 'BRF PET - BIGUAÇU (CD)'],
+  ['Boa Esperança do Iguaçu', 'PR', '01.838.723/0500-60', 'BRF S.A'],
+  ['Bom Conselho', 'PE', '01.838.723/0313-59', 'BRF S.A'],
+  ['Bom Conselho', 'PE', '238.782.584-53', 'JOSÉ NUNES DE SOUZA'],
+  ['Braço do Norte', 'SC', '01.838.723/0064-00', 'BRF S.A'],
+  ['Brasília', 'DF', '01.838.723/0449-22', 'BRF S.A'],
+  ['Brasília', 'DF', '01.838.723/0450-66', 'BRF S.A'],
+  ['Brotas', 'SP', '01.838.723/0087-05', 'BRF S.A'],
+  ['Buriti Alegre', 'GO', '01.838.723/0483-24', 'BRF S.A'],
+  ['Buriti Alegre', 'GO', '01.838.723/0486-77', 'BRF S.A'],
+  ['Buriti Alegre', 'GO', '01.838.723/0489-10', 'BRF S.A'],
+  ['Buriti Alegre', 'GO', '01.838.723/0491-34', 'BRF S.A'],
+  ['Buriti Alegre', 'GO', '01.838.723/0350-01', 'BRF S.A'],
+  ['Caiapônia', 'GO', '01.838.723/0179-50', 'BRF S.A'],
+  ['Calmon', 'SC', '01.838.723/0150-78', 'BRF S.A'],
+  ['Campinas', 'SP', '45.710.423/0001-33', 'MOGIANA ALIMENTOS S/A'],
+  ['Campinas', 'SP', '03.252.545/0010-74', 'BRF PET - CAMPINAS (FILIAL)'],
+  ['Campinas', 'SP', '45.710.423/0054-45', 'BRF PET - CAMPINAS (MULTI MODAL)'],
+  ['Campinas', 'SP', '09.077.442/0001-00', 'BRF PET S.A'],
+  ['Campo Erê', 'SC', '01.838.723/0136-10', 'BRF S.A'],
+  ['Campo Erê', 'SC', '01.838.723/0420-40', 'BRF S.A'],
+  ['Campo Grande', 'MS', '01.838.723/0258-98', 'BRF S.A'],
+  ['Campo Grande', 'MS', '01.838.723/0424-74', 'BRF S.A'],
+  ['Campo Novo do Parecis', 'MT', '82.929.730/0111-07', 'PERDIGAO ALIMENTOS S.A'],
+  ['Campo Verde', 'MT', '01.838.723/0403-40', 'BRF S.A'],
+  ['Campo Verde', 'MT', '01.838.723/0409-35', 'BRF S.A'],
+  ['Campo Verde', 'MT', '37.486.735/0001-87', 'IDEAL PORK S.A'],
+  ['Campo Verde', 'MT', '01.838.723/0391-71', 'BRF S.A'],
+  ['Campos Novos', 'SC', '01.838.723/0167-16', 'BRF S.A'],
+  ['Campos Novos', 'SC', '01.838.723/0309-72', 'BRF S.A'],
+  ['Campos Novos', 'SC', '01.838.723/0469-76', 'BRF S.A'],
+  ['Capinzal', 'SC', '01.838.723/0143-49', 'BRF S.A'],
+  ['Capinzal', 'SC', '01.838.723/0154-00', 'BRF S.A'],
+  ['Capinzal', 'SC', '01.838.723/0158-25', 'BRF S.A'],
+  ['Capinzal', 'SC', '01.838.723/0163-92', 'BRF S.A'],
+  ['Capinzal', 'SC', '01.838.723/0164-73', 'BRF S.A'],
+  ['Caraguatatuba', 'SP', '02.332.390/0001-22', 'Batávia S.A'],
+  ['Carambeí', 'PR', '01.838.723/0118-38', 'BRF S.A'],
+  ['Carambeí', 'PR', '01.838.723/0498-00', 'BRF S.A'],
+  ['Carambeí', 'PR', '01.838.723/0505-74', 'BRF S.A'],
+  ['Carambeí', 'PR', '747.197.189-49', 'EVERILDA DE JESUS NASCIMENTO'],
+  ['Carambeí', 'PR', '04.479.725/0001-65', 'SERP - Sociedade Esport. Recreativa Perdigão'],
+  ['Castro', 'PR', '01.838.723/0503-02', 'BRF S.A'],
+  ['Catanduvas', 'SC', '01.838.723/0155-82', 'BRF S.A'],
+  ['Catanduvas', 'SC', '01.838.723/0156-63', 'BRF S.A'],
+  ['Catanduvas', 'SC', '01.838.723/0166-35', 'BRF S.A'],
+  ['Caxias do Sul', 'RS', '01.838.723/0482-43', 'BRF S.A'],
+  ['Chapecó', 'SC', '01.838.723/0339-98', 'BRF S.A'],
+  ['Chapecó', 'SC', '01.838.723/0344-55', 'BRF S.A'],
+  ['Concórdia', 'SC', '01.838.723/0338-07', 'BRF S.A'],
+  ['Concórdia', 'SC', '01.838.723/0456-51', 'BRF S.A'],
+  ['Concórdia', 'SC', '20.730.099/0001-94', 'SADIA S.A'],
+  ['Coronel Domingos Soares', 'PR', '01.838.723/0361-56', 'BRF S.A'],
+  ['Cruzeiro do Iguaçu', 'PR', '01.838.723/0492-15', 'BRF S.A'],
+  ['Cruzeiro do Iguaçu', 'PR', '01.838.723/0496-49', 'BRF S.A'],
+  ['Cubatão', 'SP', '01.838.723/0233-30', 'BRF S.A'],
+  ['Cuiabá', 'MT', '03.906.591/0001-59', 'SADIA SA'],
+  ['Curitiba', 'PR', '01.838.723/0460-38', 'BRF S.A'],
+  ['Curitiba', 'PR', '07.782.160/0001-89', 'FIBRA PARTICIPACOES S.A.'],
+  ['Curitiba', 'PR', '01.838.723/0317-82', 'BRF S.A'],
+  ['Dois Vizinhos', 'PR', '01.838.723/0370-47', 'BRF S.A'],
+  ['Dois Vizinhos', 'PR', '01.838.723/0504-93', 'BRF S.A'],
+  ['Dourados', 'MS', '01.838.723/0066-72', 'BRF S.A'],
+  ['Dourados', 'MS', '01.838.723/0067-53', 'BRF S.A'],
+  ['Dourados', 'MS', '01.838.723/0478-67', 'BRF S.A'],
+  ['Duque de Caxias', 'RJ', '01.838.723/0334-83', 'BRF S.A'],
+  ['Duque de Caxias', 'RJ', '01.838.723/0413-11', 'BRF S.A'],
+  ['Duque de Caxias', 'RJ', '01.838.723/0526-07', 'BRF S.A'],
+  ['Embu das Artes', 'SP', '01.838.723/0098-50', 'BRF S.A'],
+  ['Embu das Artes', 'SP', '09.077.442/0004-53', 'BRF PET - EMBU DAS ARTES - PET'],
+  ['Erval Grande', 'RS', '01.838.723/0461-19', 'BRF S.A'],
+  ['Erval Velho', 'SC', '01.838.723/0145-00', 'BRF S.A'],
+  ['Erval Velho', 'SC', '01.838.723/0278-31', 'BRF S.A'],
+  ['Faxinal dos Guedes', 'SC', '01.838.723/0340-21', 'BRF S.A'],
+  ['Faxinal dos Guedes', 'SC', '01.838.723/0473-52', 'BRF S.A'],
+  ['Florianópolis', 'SC', '86.547.619/0068-43', 'BRF BRASIL FOODS S/A'],
+  ['Florianópolis', 'SC', '419.434.730-72', 'CARLOS ROBERTO DA ROSA'],
+  ['Fontoura Xavier', 'RS', '01.838.723/0020-90', 'BRF S.A'],
+  ['Fraiburgo', 'SC', '01.838.723/0217-10', 'BRF S.A'],
+  ['Francisco Beltrão', 'PR', '01.838.723/0112-42', 'BRF S.A'],
+  ['Francisco Beltrão', 'PR', '01.838.723/0369-03', 'BRF S.A'],
+  ['Francisco Beltrão', 'PR', '01.838.723/0501-40', 'BRF S.A'],
+  ['Francisco Beltrão', 'PR', '09.077.442/0003-72', 'BRF PET - FRANCISCO BELTRÃO - ADM PET'],
+  ['Francisco Beltrão', 'PR', '77.816.510/0001-669', 'QUASAR AGRO - FUNDO DE INVESTIMENTO IMOBILIARIO'],
+  ['Garibaldi', 'RS', '01.838.723/0349-60', 'BRF S.A'],
+  ['Gaurama', 'RS', '01.838.723/0228-72', 'BRF S.A'],
+  ['Guarulhos', 'SP', '01.838.723/0453-09', 'BRF S.A'],
+  ["Herval d'Oeste", 'SC', '01.838.723/0153-10', 'BRF S.A'],
+  ["Herval d'Oeste", 'SC', '01.838.723/0159-06', 'BRF S.A'],
+  ['Ipiranga do Norte', 'MT', '01.838.723/0411-50', 'BRF S.A'],
+  ['Itabuna', 'BA', '13.828.964/0001-74', 'GRASIELA KOZERSKI'],
+  ['Itaitinga', 'CE', '01.838.723/0257-07', 'BRF S.A'],
+  ['Itajaí', 'SC', '01.838.723/0001-27', 'BRF S.A'],
+  ['Itajaí', 'SC', '01.838.723/0169-88', 'BRF S.A'],
+  ['Itajaí', 'SC', '01.838.723/0171-00', 'BRF S.A'],
+  ['Itajaí', 'SC', '01.838.723/0342-93', 'BRF S.A'],
+  ['Itajaí', 'SC', '01.838.723/0509-06', 'BRF S.A'],
+  ['Itajaí', 'SC', '146.710.429-91', 'Antonio Moacir Sandri'],
+  ['Itajaí', 'SC', '05.543.520/0001-64', 'DG EMPREENDIMENTOS ADMINISTRAÇÃO LTDA'],
+  ['Itajaí', 'SC', '82.715.897/0001-02', 'SUPERMERCADOS COMPER LTDA'],
+  ['Itajaí', 'SC', '10.596.822/0001-30', 'R7 PARTICIPAÇÕES E NEGOCIOS IMOBILIARIOS EIRELI'],
+  ['Itajaí', 'SC', '06.064.003/0001-75', 'Correa Administradora de Bens Imóveis LTDA'],
+  ['Itumbiara', 'GO', '01.838.723/0488-39', 'BRF S.A'],
+  ['Itumbiara', 'GO', '01.838.723/0490-53', 'BRF S.A'],
+  ['Ivoti', 'RS', '45.710.423/0056-07', 'MOGIANA ALIMENTOS S/A - IVOTI (MATRIZ)'],
+  ['Ivoti', 'RS', '15.484.145/0001-82', 'BRF PET - IVOTI (LOGÍSTICA)'],
+  ['Jataí', 'GO', '01.838.723/0176-07', 'BRF S.A'],
+  ['Jataí', 'GO', '01.838.723/0181-74', 'BRF S.A'],
+  ['Jataí', 'GO', '01.838.723/0188-40', 'BRF S.A'],
+  ['Jataí', 'GO', '01.838.723/0485-96', 'BRF S.A'],
+  ['Jataí', 'GO', '01.838.723/0487-58', 'BRF S.A'],
+  ['Jataí', 'GO', '59.281.253/0001-23', 'BTG PACTUAL SERVICOS FINANCEIROS S.A. DISTRIBUIDORA DE TITULOS E VALORES MOBILIARIOS'],
+  ['Jataí', 'GO', '02.582.120/0012-22', 'ARGEBRAS ARMAZENS GERAIS BRASIL CENTRAL LTDA'],
+  ['Jundiaí', 'SP', '01.838.723/0325-92', 'BRF S.A'],
+  ['Jundiaí', 'SP', '01.689.795/0001-50', 'BRF PREVIDÊNCIA 01.689.795/0001-50'],
+  ['Lajeado', 'RS', '01.838.723/0014-41', 'BRF S.A'],
+  ['Lajeado', 'RS', '01.838.723/0047-00', 'BRF S.A'],
+  ['Lajeado', 'RS', '01.838.723/0292-90', 'BRF S.A'],
+  ['Lajeado', 'RS', '01.838.723/0320-88', 'BRF S.A'],
+  ['Lajeado', 'RS', '01.838.723/0425-55', 'BRF S.A'],
+  ['Lajeado', 'RS', '92.776.665/0007-03', 'Eleva Alimentos S.A'],
+  ['Lajeado', 'RS', '92.454.214/0001-56', 'Avipal S.A Indústria Comércio - Avicultura e Agropecuária'],
+  ['Londrina', 'PR', '01.838.723/0105-13', 'BRF S.A'],
+  ['Lucas do Rio Verde', 'MT', '01.838.723/0395-03', 'BRF S.A'],
+  ['Lucas do Rio Verde', 'MT', '01.838.723/0401-88', 'BRF S.A'],
+  ['Lucas do Rio Verde', 'MT', '20.730.099/0113-90', 'Sadia S.A'],
+  ['Lucas do Rio Verde', 'MT', '20.730.099/0001-94', 'Sadia S.A'],
+  ['Lucas do Rio Verde', 'MT', '040.191.364-32', 'WELLINGTON TAVARES DE OLIVEIRA E ANDREZA DA SILVA NASCIMENTO TAVARES'],
+  ['Lucas do Rio Verde', 'MT', '01.838.723/0394-14', 'BRF S.A'],
+  ['Lucas do Rio Verde', 'MT', '01.838.723/0406-92', 'BRF S.A'],
+  ['Maceió', 'AL', '01.838.723/0328-35', 'BRF S.A'],
+  ['Macieira', 'SC', '01.838.723/0152-30', 'BRF S.A'],
+  ['Manaus', 'AM', '01.838.723/0261-93', 'BRF S.A'],
+  ['Marau', 'RS', '01.838.723/0239-25', 'BRF S.A'],
+  ['Marau', 'RS', '01.838.723/0241-40', 'BRF S.A'],
+  ['Marau', 'RS', '01.838.723/0248-16', 'BRF S.A'],
+  ['Marau', 'RS', '01.838.723/0251-11', 'BRF S.A'],
+  ['Marau', 'RS', '01.838.723/0252-00', 'BRF S.A'],
+  ['Marau', 'RS', '01.838.723/0272-46', 'BRF S.A'],
+  ['Marau', 'RS', '01.838.723/0275-99', 'BRF S.A'],
+  ['Marau', 'RS', '01.838.723/0276-70', 'BRF S.A'],
+  ['Marechal Cândido Rondon', 'PR', '347.478.269-04', 'VALDINO EMILIO KESSLER'],
+  ['Marmeleiro', 'PR', '01.838.723/0506-55', 'BRF S.A'],
+  ['Medianeira', 'PR', '01.838.723/0499-91', 'BRF S.A'],
+  ['Medianeira', 'PR', '32.754.734/0001-52', 'QUASAR AGRO - FUNDO DE INVESTIMENTO IMOBILIARIO'],
+  ['Mineiros', 'GO', '01.838.723/0182-55', 'BRF S.A'],
+  ['Mineiros', 'GO', '01.838.723/0184-17', 'BRF S.A'],
+  ['Mineiros', 'GO', '01.838.723/0189-21', 'BRF S.A'],
+  ['Mineiros', 'GO', '01.838.723/0331-30', 'BRF S.A'],
+  ['Mineiros', 'GO', '01.838.723/0421-21', 'BRF S.A'],
+  ['Mineiros', 'GO', '01.838.723/0467-04', 'BRF S.A'],
+  ['Monte Carlo', 'SC', '01.838.723/0265-17', 'BRF S.A'],
+  ['Montividiu', 'GO', '01.838.723/0180-93', 'BRF S.A'],
+  ['Nazaré Paulista', 'SP', '86.547.619/0001-36', 'PERDIGAO AGROINDUSTRIAL S/A'],
+  ['Nova Esperança do Sudoeste', 'PR', '01.838.723/0387-95', 'BRF S.A'],
+  ['Nova Marilândia', 'MT', '01.838.723/0286-41', 'BRF S.A'],
+  ['Nova Mutum', 'MT', '01.838.723/0493-04', 'BRF S.A'],
+  ['Nova Mutum', 'MT', '01.838.723/0494-87', 'BRF S.A'],
+  ['Nova Mutum', 'MT', '01.838.723/0495-68', 'BRF S.A'],
+  ['Nova Ponte', 'MG', '01.838.723/0442-56', 'BRF S.A'],
+  ['Nova Ponte', 'MG', '01.053.102/0001-38', 'NOVA PONTE LOCAÇÃO E NEGOCIOS LTDA'],
+  ['Nova Santa Rita', 'RS', '01.838.723/0053-58', 'BRF S.A'],
+  ['Ouro Verde do Oeste', 'PR', '01.838.723/0378-02', 'BRF S.A'],
+  ['Ouro Verde do Oeste', 'PR', '01.838.723/0380-19', 'BRF S.A'],
+  ['Paraíso do Tocantins', 'TO', '01.838.723/0470-00', 'BRF S.A'],
+  ['Paranaguá', 'PR', '01.838.723/0122-14', 'BRF S.A'],
+  ['Paranaguá', 'PR', '01.838.723/0364-07', 'BRF S.A'],
+  ['Paranaguá', 'PR', '01.838.723/0474-33', 'BRF S.A'],
+  ['Paranaguá', 'PR', '01.838.723/0480-81', 'BRF S.A'],
+  ['Paranaguá', 'PR', '59.281.253/0001-23', 'BTG PACTUAL'],
+  ['Parnamirim', 'RN', '01.838.723/0329-16', 'BRF S.A'],
+  ['Passo Fundo', 'RS', '21.046.221/0001-70', 'GGRZ LOTEAMENTOS E INCORPORAÇÕES LTDA'],
+  ['Pato Branco', 'PR', '01.838.723/0108-66', 'BRF S.A'],
+  ['Piraí do Sul', 'PR', '01.838.723/0502-21', 'BRF S.A'],
+  ['Ponta Grossa', 'PR', '01.838.723/0479-48', 'BRF S.A'],
+  ['Ponta Grossa', 'PR', '01.838.723/0362-37', 'BRF S.A'],
+  ['Porto Alegre', 'RS', '01.838.723/0046-29', 'BRF S.A'],
+  ['Porto Alegre', 'RS', '92.776.665/0001-00', 'ELEVA ALIMENTOS S/A'],
+  ['Porto Alegre', 'RS', '92.776.665/0001-00', 'Avipal S.A Indústria Comércio - Avicultura e Agropecuária'],
+  ['Pouso Alegre', 'MG', '01.838.723/0463-80', 'BRF S.A'],
+  ['Redentora', 'RS', '01.838.723/0423-93', 'BRF S.A'],
+  ['Ribeirão das Neves', 'MG', '01.838.723/0194-99', 'BRF S.A'],
+  ['Ribeirão das Neves', 'MG', '35.754.164/0001-99', 'PATRIA LOGISTICA FUNDO DE INVESTIMENTO IMOBILIARIO'],
+  ['Rio Casca', 'MG', '24.161.853/0001-73', 'Maroca e Russo Industria e Comércio Ltda'],
+  ['Rio Claro', 'SP', '01.838.723/0079-97', 'BRF S.A'],
+  ['Rio das Antas', 'SC', '01.838.723/0151-59', 'BRF S.A'],
+  ['Rio de Janeiro', 'RJ', '29.964.749/0001-30', 'TG RIO DE JANEIRO EMPREENDIMENTOS IMOBILIARIOS S A'],
+  ['Rio Grande', 'RS', '01.838.723/0232-59', 'BRF S.A'],
+  ['Rio Verde', 'GO', '01.838.723/0172-83', 'BRF S.A'],
+  ['Rio Verde', 'GO', '01.838.723/0173-64', 'BRF S.A'],
+  ['Rio Verde', 'GO', '01.838.723/0174-45', 'BRF S.A'],
+  ['Rio Verde', 'GO', '01.838.723/0175-26', 'BRF S.A'],
+  ['Rio Verde', 'GO', '01.838.723/0177-98', 'BRF S.A'],
+  ['Rio Verde', 'GO', '01.838.723/0178-79', 'BRF S.A'],
+  ['Rio Verde', 'GO', '21.564.998/0001-27', 'CONSTRUTORA RW LTDA'],
+  ['Rio Verde', 'GO', '86.547.619/0001-36', 'BRF S.A'],
+  ['Rio Verde', 'GO', '374.920.801-82', 'MARILANE CRUVINEL RIBEIRO BUFFON'],
+  ['Sabará', 'MG', '21.229.645/0001-70', 'ELEBAT ALIMENTOS S.A'],
+  ['Salto do Lontra', 'PR', '01.838.723/0497-20', 'BRF S.A'],
+  ['Salvador', 'BA', '01.838.723/0264-36', 'BRF S.A'],
+  ['Salvador', 'BA', '14.251.450/0001-61', 'LOGBRAS SALVADOR EMPREENDIMENTOS S A'],
+  ['Santa Rosa', 'RS', '88.933.114/0001-35', 'Cooperativa Central Gaúcha LTDA'],
+  ['Santana de Parnaíba', 'SP', '01.838.723/0520-03', 'BRF S.A'],
+  ['Santana de Parnaíba', 'SP', '03.193.866/0001-54', 'KMS INCORPORACOES E PARTICIPACOES LTDA'],
+  ['Santo Antônio do Palma', 'RS', '01.838.723/0271-65', 'BRF S.A'],
+  ['São Bernardo do Campo', 'SP', '01.838.723/0519-70', 'BRF S.A'],
+  ['São Bernardo do Campo', 'SP', '01.838.723/0525-18', 'BRF S.A'],
+  ['São Bernardo do Campo', 'SP', '18.223.190/0001-71', 'BELEZA TROPICAL NEGOCIOS E PARTICIPAÇÕES LTDA'],
+  ['São Bernardo do Campo', 'SP', '17.141.512/0001-70', '77 PARTICIPACOES E EMPREENDIMENTOS IMOB.LTDA'],
+  ['São Caetano do Sul', 'SP', '010.862.338-67 / 065.738.628,64', 'JULIO ABDALA KALIL / SONIA NADIAK KALIL'],
+  ['São Caetano do Sul', 'SP', '01.838.723/0522-75', 'BRF S.A'],
+  ['São José de Ribamar', 'MA', '01.838.723/0322-40', 'BRF S.A'],
+  ['São José dos Campos', 'SP', '83.568.147/0120-35', 'SADIA CONCORDIA S/A IND E COMERCIO'],
+  ['São José dos Campos', 'SP', '01.838.723/0446-80', 'BRF S.A'],
+  ['São José dos Pinhais', 'PR', '01.838.723/0125-67', 'BRF S.A'],
+  ['São José dos Pinhais', 'PR', '03.252.545/0007-79', 'HERCOSUL'],
+  ['São Luiz Gonzaga', 'RS', '97.078.463/0001-08', 'COOPERATIVA TRITICOLA REGIONAL'],
+  ['São Paulo', 'SP', '01.838.723/0078-06', 'BRF S.A'],
+  ['São Paulo', 'SP', '01.838.723/0102-70', 'BRF S.A'],
+  ['São Paulo', 'SP', '01.838.723/0304-68', 'BRF S.A'],
+  ['São Paulo', 'SP', '01.838.723/0508-17', 'BRF S.A'],
+  ['São Paulo', 'SP', '01.838.723/0510-31', 'BRF S.A'],
+  ['São Paulo', 'SP', '01.838.723/0512-01', 'BRF S.A'],
+  ['São Paulo', 'SP', '01.838.723/0514-65', 'BRF S.A'],
+  ['São Paulo', 'SP', '01.838.723/0515-46', 'BRF S.A'],
+  ['São Paulo', 'SP', '01.838.723/0516-27', 'BRF S.A'],
+  ['São Paulo', 'SP', '01.838.723/0518-99', 'BRF S.A'],
+  ['São Paulo', 'SP', '01.838.723/0523-56', 'BRF S.A'],
+  ['São Paulo', 'SP', '03.853.896/0001-40', 'MARFRIG GLOBAL FOODS SA'],
+  ['São Paulo', 'SP', '208.366.008-00', 'GUILHERME VALLAND'],
+  ['São Paulo', 'SP', '565.554.408-30 / 249.425.468-00', 'MILTON SHUJI SAKAI / DANIEL SHIGUERU SAKAI'],
+  ['São Paulo', 'SP', '638.157.298-15', 'SARAH SIQUEIRA MATHEUS DE QUEIROZ GUIMARAES'],
+  ['São Paulo', 'SP', '042.253.078-67', 'HELENICE EUGENIO RAYS'],
+  ['São Paulo', 'SP', '66.880.527/0001-66', 'OSP ADMINISTRACAO PARTICIP EMPREEND E NEGOCIOS'],
+  ['São Paulo', 'SP', '370.502.008-08', 'YURI GARCIA DE PAULA'],
+  ['São Paulo', 'SP', '010.105.578-15', 'DAVID FELDMAN'],
+  ['São Paulo', 'SP', '11.408.707/0001-58', 'BMX REALIZAÇÕES IMOB E PARTIC S/A'],
+  ['São Pedro do Iguaçu', 'PR', '01.838.723/0379-85', 'BRF S.A'],
+  ['Serafina Corrêa', 'RS', '01.838.723/0238-44', 'BRF S.A'],
+  ['Serafina Corrêa', 'RS', '01.838.723/0255-45', 'BRF S.A'],
+  ['Serafina Corrêa', 'RS', '01.838.723/0256-26', 'BRF S.A'],
+  ['Seropédica', 'RJ', '01.838.723/0472-71', 'BRF S.A'],
+  ['Sorriso', 'MT', '01.838.723/0397-67', 'BRF S.A'],
+  ['Sorriso', 'MT', '01.838.723/0405-01', 'BRF S.A'],
+  ['Sorriso', 'MT', '01.838.723/0407-73', 'BRF S.A'],
+  ['Sorriso', 'MT', '01.838.723/0402-69', 'BRF S.A'],
+  ['Tangará', 'SC', '01.838.723/0212-05', 'BRF S.A'],
+  ['Tangará', 'SC', '01.838.723/0218-09', 'BRF S.A'],
+  ['Taquari', 'RS', '01.838.723/0036-57', 'BRF S.A'],
+  ['Taquari', 'RS', '01.838.723/0037-38', 'BRF S.A'],
+  ['Tatuí', 'SP', '01.838.723/0451-47', 'BRF S.A'],
+  ['Tatuí', 'SP', '01.838.723/0475-14', 'BRF S.A'],
+  ['Teresina', 'PI', '01.838.723/0388-76', 'BRF S.A'],
+  ['Toledo', 'PR', '01.838.723/0382-80', 'BRF S.A'],
+  ['Toledo', 'PR', '01.838.723/0422-02', 'BRF S.A'],
+  ['Toledo', 'PR', '01.838.723/0464-61', 'BRF S.A'],
+  ['Toledo', 'PR', '01.838.723/0373-90', 'BRF S.A'],
+  ['Toledo', 'PR', '01.838.723/0375-51', 'BRF S.A'],
+  ['Toledo', 'PR', '01.838.723/0376-32', 'BRF S.A'],
+  ['Toledo', 'PR', '01.838.723/0377-13', 'BRF S.A'],
+  ['Toledo', 'PR', '01.838.723/0384-42', 'BRF S.A'],
+  ['Três Passos', 'RS', '03.906.591/0001-59', 'Sadia S.A'],
+  ['Uberlândia', 'MG', '01.838.723/0307-00', 'BRF S.A'],
+  ['Uberlândia', 'MG', '01.838.723/0426-36', 'BRF S.A'],
+  ['Uberlândia', 'MG', '01.838.723/0428-06', 'BRF S.A'],
+  ['Uberlândia', 'MG', '01.838.723/0430-12', 'BRF S.A'],
+  ['Uberlândia', 'MG', '01.838.723/0431-01', 'BRF S.A'],
+  ['Uberlândia', 'MG', '01.838.723/0434-46', 'BRF S.A'],
+  ['Uberlândia', 'MG', '01.838.723/0436-08', 'BRF S.A'],
+  ['Uberlândia', 'MG', '01.838.723/0437-99', 'BRF S.A'],
+  ['Uberlândia', 'MG', '01.838.723/0438-70', 'BRF S.A'],
+  ['Uberlândia', 'MG', '01.838.723/0443-37', 'BRF S.A'],
+  ['Uberlândia', 'MG', '01.838.723/0454-90', 'BRF S.A'],
+  ['Uberlândia', 'MG', '01.838.723/0466-23', 'BRF S.A'],
+  ['Uberlândia', 'MG', '01.838.723/0507-36', 'BRF S.A'],
+  ['Uberlândia', 'MG', '26.176.436/0001-20', 'SHB COMERCIO E INDUSTRIA DE ALIMENTOS S.A.'],
+  ['Uberlândia', 'MG', '59.281.253/0001-23', 'BTG PACTUAL SERVICOS FINANCEIROS S.A. DISTRIBUIDORA DE TITULOS E VALORES MOBILIARIOS'],
+  ['Vale Verde', 'RS', '01.838.723/0049-71', 'BRF S.A'],
+  ['Várzea Grande', 'MT', '01.838.723/0390-90', 'BRF S.A'],
+  ['Várzea Grande', 'MT', '01.838.723/0392-52', 'BRF S.A'],
+  ['Várzea Grande', 'MT', '471.846.209-68', 'OSVALDO ANTONIO PAGNUSSAT'],
+  ['Várzea Grande', 'MT', '22.298.533/0001-34', 'ATHENA ALIMENTOS S.A'],
+  ['Várzea Grande', 'MT', '01.838.723/0089-69', 'BRF S.A'],
+  ['Várzea Grande', 'MT', '01.838.723/0389-57', 'BRF S.A'],
+  ['Viamão', 'RS', '01.838.723/0039-08', 'BRF S.A'],
+  ['Viana', 'ES', '01.838.723/0113-23', 'BRF S.A'],
+  ['Viana', 'ES', '00.277.552/0001-41', 'YARA ALIMENTOS'],
+  ['Videira', 'SC', '01.838.723/0213-96', 'BRF S.A'],
+  ['Videira', 'SC', '01.838.723/0214-77', 'BRF S.A'],
+  ['Videira', 'SC', '01.838.723/0216-39', 'BRF S.A'],
+  ['Videira', 'SC', '01.838.723/0220-15', 'BRF S.A'],
+  ['Videira', 'SC', '01.838.723/0221-04', 'BRF S.A'],
+  ['Videira', 'SC', '01.838.723/0224-49', 'BRF S.A'],
+  ['Videira', 'SC', '01.838.723/0225-20', 'BRF S.A'],
+  ['Videira', 'SC', '01.838.723/0226-00', 'BRF S.A'],
+  ['Videira', 'SC', '01.838.723/0269-40', 'BRF S.A'],
+  ['Videira', 'SC', '01.838.723/0270-84', 'BRF S.A'],
+  ['Videira', 'SC', '01.838.723/0283-07', 'BRF S.A'],
+  ['Videira', 'SC', '753.935.499-20', 'JAIME HACCOURT'],
+  ['Videira', 'SC', '250.877.039-68', 'AMAURI FORLIN'],
+  ['Videira', 'SC', '670.965.579-20', 'ROBERTO CARLOS DANIELLI'],
+  ['Videira', 'SC', '927.930.969-20', 'ALDO BADO'],
+  ['Videira', 'SC', '552.218.749-20', 'DELCIR GERALDO FRANCESCHINI'],
+  ['Videira', 'SC', '059.447.949-50', 'ANDRE VAILATTI'],
+  ['Vitória de Santo Antão', 'PE', '01.838.723/0162-01', 'BRF S.A'],
+  ['Vitória de Santo Antão', 'PE', '01.838.723/0346-17', 'BRF S.A'],
+  ['Vitória de Santo Antão', 'PE', '01.838.723/0481-62', 'BRF S.A'],
+  ['Xanxerê', 'SC', '01.838.723/0341-02', 'BRF S.A'],
+  ['Xanxerê', 'SC', '83.568.147/0001-00', 'SADIA S.A 0001-94'],
+];
+
 function slugifyCity(nome: string, uf: string): string {
   return `${nome}-${uf}`
     .toLowerCase()
@@ -72,16 +420,52 @@ function slugifyCity(nome: string, uf: string): string {
     .replace(/^-|-$/g, '');
 }
 
-export const CITIES: CityEntry[] = RAW_CITIES.map(([nome, uf]) => {
-  const isFloripa = nome === 'Florianópolis' && uf === 'SC';
-  return {
-    id: isFloripa ? 'florianopolis' : slugifyCity(nome, uf),
-    nome,
-    uf,
-    hasData: isFloripa,
-    inscricaoPadrao: isFloripa ? '51.67.067.0627.001.047' : undefined,
-  };
-}).sort((a, b) => {
+const cityMap = new Map<string, CityEntry>();
+
+function ensureCity(nome: string, uf: string): CityEntry {
+  const isFloripa = slugifyCity(nome, uf) === 'florianopolis-sc';
+  const id = isFloripa ? 'florianopolis' : slugifyCity(nome, uf);
+  let city = cityMap.get(id);
+  if (!city) {
+    const connectorId = CONNECTED_PORTALS[id] ?? null;
+    const imoveis = IMOVEIS_BY_CITY[id] ?? [];
+    const firstValidInscricao = imoveis.find((im) => im.cadastroPrefeitura)?.cadastroPrefeitura;
+    city = {
+      id,
+      nome: isFloripa ? 'Florianópolis' : nome,
+      uf,
+      hasData: connectorId !== null,
+      connectorId,
+      inscricaoPadrao: isFloripa ? '51.67.067.0627.001.047' : firstValidInscricao,
+      titulares: [],
+      imoveis,
+    };
+    cityMap.set(id, city);
+  }
+  return city;
+}
+
+for (const [nome, uf] of BASE_CITIES) {
+  ensureCity(nome, uf);
+}
+
+for (const [nome, uf] of IMOVEIS_CITIES) {
+  ensureCity(nome, uf);
+}
+
+for (const [nome, uf, documento, titular] of TITULARES_RAW) {
+  const city = ensureCity(nome, uf);
+  const exists = city.titulares.some(
+    (t) => t.documento === documento && t.titular === titular,
+  );
+  if (!exists) {
+    city.titulares.push({ documento, titular });
+  }
+}
+
+export const CITIES: CityEntry[] = Array.from(cityMap.values()).sort((a, b) => {
+  if (a.id === 'florianopolis') return -1;
+  if (b.id === 'florianopolis') return 1;
   if (a.hasData !== b.hasData) return a.hasData ? -1 : 1;
   return a.nome.localeCompare(b.nome, 'pt-BR');
 });
