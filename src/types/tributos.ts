@@ -54,6 +54,7 @@ export interface ConsultaGuiaResponse {
   imovel: ImovelInfo;
   guiaIptu: LancamentoItem | null;
   guiaTcrs: LancamentoItem | null;
+  unificadaConvenioId: number | null;
   valorTotal: number;
   todosLancamentos: LancamentoItem[];
   etapas: EtapaExecucao[];
@@ -62,7 +63,10 @@ export interface ConsultaGuiaResponse {
 
 export interface EmissaoGuiaResponse {
   debitoId?: number;
+  unificada?: boolean;
   urlDocumento: string | null;
+  execucaoId?: string | null;
+  pdfProxyUrl?: string | null;
   protocoloEmissao: string | null;
   representacaoNumerica: string | null;
   valorDocumento: number | null;
@@ -73,11 +77,39 @@ export interface EmissaoGuiaResponse {
 export type MunicipioLiveStatus = 'COM_GUIAS' | 'SEM_GUIAS' | 'BLOQUEIO_EMISSAO';
 
 export interface GuiaMunicipioItem {
+  idDebito?: number;
+  podeEmitirBoleto?: boolean;
   tributo: string;
   parcela: string;
   vencimento: string;
   valor: number;
   situacao: string;
+  categoria?: 'IPTU' | 'Taxas';
+  descricao?: string;
+  cadastro?: string;
+  contribuinte?: string;
+  cpfCnpj?: string;
+  endereco?: string;
+  exercicio?: number;
+  vencimentoIso?: string;
+  valorLancado?: number;
+  valorDesconto?: number;
+  valorMulta?: number;
+  valorJuros?: number;
+  valorCorrecao?: number;
+  jurosMultaCorrecao?: number;
+  guiaRecolhimento?: string;
+}
+
+export interface EmissaoMunicipioBoletoResponse {
+  cityId: string;
+  cadastro: string;
+  idDebito?: number;
+  urlImpressao: string | null;
+  pdfProxyUrl: string | null;
+  linhaDigitavel: string | null;
+  qrCodePix: string | null;
+  valorAPagar: number | null;
 }
 
 export interface ConsultaMunicipioResponse {

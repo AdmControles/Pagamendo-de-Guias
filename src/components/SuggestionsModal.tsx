@@ -22,13 +22,13 @@ export function SuggestionsModal({ open, onClose }: SuggestionsModalProps) {
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-40 grid place-items-center bg-black/60 p-5"
+      className="animate-panel-fade fixed inset-0 z-40 grid place-items-center bg-slate-950/50 p-5"
     >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="suggestions-modal-title"
-        className="w-full max-w-[440px] rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow)]"
+        className="w-full max-w-[440px] rounded-xl border border-[var(--border-primary)] bg-[var(--surface)] p-5 shadow-[var(--shadow)]"
       >
         <h2 id="suggestions-modal-title" className="mb-2 text-[17px] font-semibold text-[var(--text)]">
           Sugestões e Melhorias

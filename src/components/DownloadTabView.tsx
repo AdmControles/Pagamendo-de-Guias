@@ -1,10 +1,15 @@
 import { useMemo, useState } from 'react';
 import { AlertCircle, Check, Copy, Download, RefreshCw, Search } from 'lucide-react';
-import type { ConsultaGuiaResponse, LancamentoItem } from '../types/tributos.ts';
+import type {
+  ConsultaGuiaResponse,
+  ConsultaMunicipioResponse,
+  LancamentoItem,
+} from '../types/tributos.ts';
 import { formatBRL, formatCpfCnpj, formatDateBR } from '../utils/formatters.ts';
 
 interface DownloadTabViewProps {
   data: ConsultaGuiaResponse | null;
+  liveMunicipios?: Record<string, ConsultaMunicipioResponse | undefined>;
   loading: boolean;
   error: string | null;
   globalSearch: string;
@@ -33,6 +38,7 @@ interface StandardizedRow {
   valorLancado: number;
   descontoPercentual: number;
   valorDesconto: number;
+  encargosAtraso: number;
   valorFinal: number;
   situacao: string;
 }
@@ -62,6 +68,7 @@ function toStandardizedRow(
     valorLancado: item.valorLancado,
     descontoPercentual: item.descontoPercentual ?? 0,
     valorDesconto: item.valorDesconto,
+    encargosAtraso: 0,
     valorFinal: item.valorFinal,
     situacao: item.statusVencimento === 'VENCIDO' ? 'Vencida' : 'A vencer',
   };
@@ -95,9 +102,10 @@ function buildCsvContent(rows: StandardizedRow[]): string {
     'Exercicio',
     'Parcela',
     'Vencimento',
-    'Valor_Lancado',
+    'Valor_Original',
     'Desconto_Percentual',
     'Valor_Desconto',
+    'Multa_Juros_Atraso',
     'Valor_Guia',
     'Situacao',
   ];
@@ -123,6 +131,7 @@ function buildCsvContent(rows: StandardizedRow[]): string {
         formatDecimalBR(r.valorLancado),
         r.descontoPercentual > 0 ? `${String(r.descontoPercentual).replace('.', ',')}%` : '0%',
         formatDecimalBR(r.valorDesconto),
+        formatDecimalBR(r.encargosAtraso),
         formatDecimalBR(r.valorFinal),
         r.situacao,
       ]
@@ -137,6 +146,7 @@ function buildCsvContent(rows: StandardizedRow[]): string {
 
 export function DownloadTabView({
   data,
+  liveMunicipios = {},
   loading,
   error,
   globalSearch,
@@ -147,16 +157,52 @@ export function DownloadTabView({
   const [copiedCsv, setCopiedCsv] = useState(false);
 
   const allRows = useMemo<StandardizedRow[]>(() => {
-    if (!data) return [];
     const list: StandardizedRow[] = [];
-    if (data.guiaIptu) {
-      list.push(toStandardizedRow(data.guiaIptu, 'IPTU', data));
+    if (data) {
+      if (data.guiaIptu) {
+        list.push(toStandardizedRow(data.guiaIptu, 'IPTU', data));
+      }
+      if (data.guiaTcrs) {
+        list.push(toStandardizedRow(data.guiaTcrs, 'Taxas', data));
+      }
     }
-    if (data.guiaTcrs) {
-      list.push(toStandardizedRow(data.guiaTcrs, 'Taxas', data));
+    for (const [cityId, res] of Object.entries(liveMunicipios)) {
+      if (!res || res.status !== 'COM_GUIAS' || res.guias.length === 0) continue;
+      const [cidadePart, ufPart] = res.cityNomeUf.split('/');
+      for (let i = 0; i < res.guias.length; i++) {
+        const g = res.guias[i];
+        const descTotal = g.valorDesconto ?? 0;
+        const lancado = g.valorLancado ?? g.valor;
+        const pctDesc =
+          lancado > 0 && descTotal > 0 ? Math.round((descTotal / lancado) * 1000) / 10 : 0;
+        list.push({
+          rowKey: `${cityId}-${g.cadastro || res.cadastroRetornado || 'cad'}-${g.guiaRecolhimento || i}-${i}`,
+          cidade: cidadePart || res.cityNomeUf,
+          uf: ufPart || '—',
+          categoria: g.categoria || (/\biptu\b/i.test(g.tributo) ? 'IPTU' : 'Taxas'),
+          tributo: g.tributo,
+          descricao: g.descricao || g.tributo,
+          inscricao: g.cadastro || res.cadastroRetornado || res.identificadorConsultado,
+          cib: '—',
+          matricula: '—',
+          contribuinte: g.contribuinte || res.contribuinte || '—',
+          cpfCnpj: g.cpfCnpj || '—',
+          endereco: (g.endereco || res.endereco || '—').replace(/\s+/g, ' ').trim(),
+          exercicio: g.exercicio ?? new Date().getFullYear(),
+          parcela: g.parcela,
+          vencimentoIso: g.vencimentoIso || '',
+          vencimentoBr: g.vencimento,
+          valorLancado: lancado,
+          descontoPercentual: pctDesc,
+          valorDesconto: descTotal,
+          encargosAtraso: Math.max(0, g.jurosMultaCorrecao ?? 0),
+          valorFinal: g.valor,
+          situacao: g.situacao,
+        });
+      }
     }
     return list;
-  }, [data]);
+  }, [data, liveMunicipios]);
 
   const filteredRows = useMemo(() => {
     const query = (localSearch || globalSearch).trim().toLowerCase();
@@ -201,7 +247,7 @@ export function DownloadTabView({
   }
 
   return (
-    <div className="h-full overflow-y-auto p-5 sm:p-8">
+    <div className="portal-scroll-panel h-full overflow-y-auto p-5 sm:p-8">
       <div className="mx-auto max-w-[1280px] space-y-5">
         {/* Cabeçalho */}
         <div className="flex flex-col justify-between gap-4 border-b border-[var(--border)] pb-5 lg:flex-row lg:items-end">
@@ -248,7 +294,7 @@ export function DownloadTabView({
               type="button"
               onClick={handleDownloadCsv}
               disabled={filteredRows.length === 0 || loading}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--blue-border)] bg-[var(--blue-bg)] px-4 text-[12px] font-semibold text-[var(--blue)] transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap shrink-0"
+              className="inline-flex h-9 items-center gap-2 rounded-lg bg-[var(--accent-primary)] px-4 text-[12px] font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-55 whitespace-nowrap shrink-0"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Baixar CSV ({filteredRows.length})</span>
@@ -311,7 +357,7 @@ export function DownloadTabView({
             className="flex flex-col justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row sm:items-center"
           >
             <div className="flex items-start gap-2.5">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]" />
               <div className="space-y-0.5">
                 <p className="text-[13px] font-medium text-[var(--text)]">
                   Não foi possível carregar as guias para download
@@ -351,7 +397,7 @@ export function DownloadTabView({
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-[12px]">
                   <thead>
-                    <tr className="border-b border-[var(--border)] bg-[var(--surface-raised)] text-[11px] font-semibold tracking-[0.03em] text-[var(--muted)] uppercase">
+                    <tr className="bg-[var(--table-head)] text-[11px] font-semibold tracking-[0.03em] text-white uppercase">
                       <th className="px-3.5 py-2.5 whitespace-nowrap">Cidade</th>
                       <th className="px-3 py-2.5 whitespace-nowrap">Categoria</th>
                       <th className="px-3 py-2.5 whitespace-nowrap">Tributo</th>
@@ -365,8 +411,9 @@ export function DownloadTabView({
                       <th className="px-3 py-2.5 whitespace-nowrap">Exercício</th>
                       <th className="px-3 py-2.5 whitespace-nowrap">Parcela</th>
                       <th className="px-3 py-2.5 whitespace-nowrap">Vencimento</th>
-                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Lançado</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Original</th>
                       <th className="px-3 py-2.5 text-right whitespace-nowrap">Desconto</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Multa / Juros</th>
                       <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Valor da Guia</th>
                     </tr>
                   </thead>
@@ -426,6 +473,9 @@ export function DownloadTabView({
                             ? `- ${formatBRL(row.valorDesconto)} (${row.descontoPercentual}%)`
                             : '—'}
                         </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums text-[var(--orange)] whitespace-nowrap">
+                          {row.encargosAtraso > 0 ? `+ ${formatBRL(row.encargosAtraso)}` : '—'}
+                        </td>
                         <td className="px-3.5 py-3 text-right font-mono font-semibold tabular-nums text-[var(--text)] whitespace-nowrap">
                           {formatBRL(row.valorFinal)}
                         </td>
@@ -440,9 +490,9 @@ export function DownloadTabView({
 
         {/* Nota de validação do esquema unificado */}
         <p className="text-[12px] leading-relaxed text-[var(--muted)]">
-          IPTU e Taxas (TCRS) compartilham exatamente as mesmas 16 colunas descritivas e financeiras
-          nesta tabela padronizada, mantendo cada guia em uma linha separada. Caso futuras cidades
-          tenham campos específicos, o filtro acima permite isolar Somente IPTU ou Somente Taxas.
+          IPTU e Taxas compartilham exatamente as mesmas 17 colunas descritivas e financeiras
+          nesta tabela padronizada (incluindo Valor Original, Desconto e Multa/Juros por atraso),
+          mantendo cada guia em uma linha separada.
         </p>
       </div>
     </div>

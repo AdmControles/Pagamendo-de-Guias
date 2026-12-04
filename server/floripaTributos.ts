@@ -359,6 +359,13 @@ export async function consultarGuiaUnica20(inscricaoInput: string): Promise<Cons
   const valorTotal =
     Math.round(((guiaIptu?.valorFinal ?? 0) + (guiaTcrs?.valorFinal ?? 0)) * 100) / 100;
 
+  const rawUnificada =
+    config.botaoUnificada !== false
+      ? conveniosPorTipo.UNIFICADA_IPTU ?? conveniosPorTipo.UNIFICADA_TCRS
+      : undefined;
+  const parsedUnificada = rawUnificada ? Number.parseInt(rawUnificada, 10) : Number.NaN;
+  const unificadaConvenioId = Number.isNaN(parsedUnificada) ? null : parsedUnificada;
+
   etapas.push({
     ordem: 6,
     titulo: 'Filtro menor vencimento · IPTU + TCRS',
@@ -374,11 +381,20 @@ export async function consultarGuiaUnica20(inscricaoInput: string): Promise<Cons
     imovel,
     guiaIptu,
     guiaTcrs,
+    unificadaConvenioId,
     valorTotal,
     todosLancamentos,
     etapas,
     consultadoEm: new Date().toISOString(),
   };
+}
+
+function extractExecucaoId(urlDocumento?: string | null): string | null {
+  if (!urlDocumento) return null;
+  const match = urlDocumento.match(
+    /#\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i,
+  );
+  return match ? match[1].toLowerCase() : null;
 }
 
 export async function emitirGuiaOficial(params: {
@@ -407,8 +423,7 @@ export async function emitirGuiaOficial(params: {
 
   if (primeira?.protocoloEmissao) {
     try {
-      // Aguarda brevemente o processamento assíncrono do QR Code no provedor
-      await new Promise((resolve) => setTimeout(resolve, 2500));
+      await new Promise((resolve) => setTimeout(resolve, 2200));
       const qrQuery = new URLSearchParams({
         protocolo: primeira.protocoloEmissao,
         tipoGuia: 'NORMAL',
@@ -424,13 +439,126 @@ export async function emitirGuiaOficial(params: {
     }
   }
 
+  const execucaoId = extractExecucaoId(primeira?.urlDocumento);
+
   return {
     debitoId: params.debitoId,
+    unificada: false,
     urlDocumento: primeira?.urlDocumento ?? null,
+    execucaoId,
+    pdfProxyUrl: execucaoId ? `/api/floripa-pdf/${execucaoId}` : null,
     protocoloEmissao: primeira?.protocoloEmissao ?? null,
     representacaoNumerica: primeira?.representacaoNumerica ?? null,
     valorDocumento: primeira?.valorDocumento ?? null,
     dataVencimento: primeira?.dataVencimento ?? null,
     qrCodePix,
   };
+}
+
+interface RawGuiaUnificadaEmitida {
+  id?: string;
+  protocoloExecucao?: string;
+  urlDocumento?: string;
+  representacaoNumerica?: string;
+  valorDocumento?: number;
+  dataVencimento?: string;
+}
+
+export async function emitirGuiaUnificadaOficial(params: {
+  token: string;
+  idsDebitos: number[];
+  idConvenio: number;
+  idContribuinte: number;
+}): Promise<EmissaoGuiaResponse> {
+  const authHeaders = baseHeaders(params.token);
+
+  const emitida = await fetchJson<RawGuiaUnificadaEmitida>(
+    `${GUIAS_API}/guias/emitir-guia-unificada`,
+    {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        idConvenio: params.idConvenio,
+        idContribuinte: params.idContribuinte,
+        idsDebitos: params.idsDebitos,
+        tipo: 'UNIFICADA',
+      }),
+    },
+  );
+
+  const execucaoId = extractExecucaoId(emitida.urlDocumento) ?? emitida.id ?? null;
+
+  if (execucaoId) {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        const status = await fetchJson<{ situacao?: string }>(
+          `${GUIAS_API}/guias/execucao/${execucaoId}`,
+          { headers: authHeaders },
+        );
+        if (status?.situacao === 'CONCLUIDA') break;
+      } catch {
+        // Ignore transient status poll issues
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+
+  let qrCodePix: string | null = null;
+  if (emitida.protocoloExecucao) {
+    try {
+      const qrQuery = new URLSearchParams({
+        protocolo: emitida.protocoloExecucao,
+        tipoGuia: 'UNIFICADA',
+        idContribuinte: String(params.idContribuinte),
+      });
+      const qr = await fetchJson<{ qrCode?: string }>(
+        `${GUIAS_API}/guias/qrcode?${qrQuery.toString()}`,
+        { headers: authHeaders },
+      );
+      qrCodePix = qr?.qrCode ?? null;
+    } catch {
+      qrCodePix = null;
+    }
+  }
+
+  return {
+    unificada: true,
+    urlDocumento: emitida.urlDocumento ?? null,
+    execucaoId,
+    pdfProxyUrl: execucaoId ? `/api/floripa-pdf/${execucaoId}` : null,
+    protocoloEmissao: emitida.protocoloExecucao ?? null,
+    representacaoNumerica: emitida.representacaoNumerica ?? null,
+    valorDocumento: emitida.valorDocumento ?? null,
+    dataVencimento: emitida.dataVencimento ?? null,
+    qrCodePix,
+  };
+}
+
+export async function baixarFloripaPdfBuffer(execucaoId: string): Promise<Buffer> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(execucaoId)) {
+    const err = new Error('Identificador de execução inválido para download de PDF.') as Error & {
+      statusCode?: number;
+    };
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const downloadUrl = `https://plataforma-execucoes-v2.betha.cloud/v1/download/api/execucoes/${execucaoId.toLowerCase()}/resultado`;
+
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const response = await fetch(downloadUrl, {
+      signal: AbortSignal.timeout(15000),
+    });
+    const ct = response.headers.get('content-type') || '';
+    if (response.ok && ct.toLowerCase().includes('pdf')) {
+      const ab = await response.arrayBuffer();
+      const buf = Buffer.from(ab);
+      if (buf.subarray(0, 5).toString('ascii') === '%PDF-') {
+        return buf;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  }
+
+  throw new Error('O arquivo PDF oficial da guia ainda está sendo processado no portal Betha.');
 }

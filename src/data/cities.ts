@@ -11,7 +11,13 @@ export type MunicipioConnectorId =
   | 'floripa'
   | 'duque-de-caxias'
   | 'gaurama'
-  | 'campo-grande';
+  | 'campo-grande'
+  | 'paranagua'
+  | 'medianeira'
+  | 'serafina-correa'
+  | 'mirassol-d-oeste'
+  | 'mariopolis'
+  | 'nazare-paulista';
 
 export interface CityEntry {
   id: string;
@@ -29,6 +35,12 @@ const CONNECTED_PORTALS: Record<string, MunicipioConnectorId> = {
   'duque-de-caxias-rj': 'duque-de-caxias',
   'gaurama-rs': 'gaurama',
   'campo-grande-ms': 'campo-grande',
+  'paranagua-pr': 'paranagua',
+  'medianeira-pr': 'medianeira',
+  'serafina-correa-rs': 'serafina-correa',
+  'mirassol-d-oeste-mt': 'mirassol-d-oeste',
+  'mariopolis-pr': 'mariopolis',
+  'nazare-paulista-sp': 'nazare-paulista',
 };
 
 const BASE_CITIES: Array<[string, string]> = [
@@ -430,13 +442,20 @@ function ensureCity(nome: string, uf: string): CityEntry {
     const connectorId = CONNECTED_PORTALS[id] ?? null;
     const imoveis = IMOVEIS_BY_CITY[id] ?? [];
     const firstValidInscricao = imoveis.find((im) => im.cadastroPrefeitura)?.cadastroPrefeitura;
+    const defaultInscricao = isFloripa
+      ? '51.67.067.0627.001.047'
+      : id === 'medianeira-pr'
+        ? '1573999'
+        : id === 'paranagua-pr'
+          ? '57846'
+          : firstValidInscricao;
     city = {
       id,
       nome: isFloripa ? 'Florianópolis' : nome,
       uf,
       hasData: connectorId !== null,
       connectorId,
-      inscricaoPadrao: isFloripa ? '51.67.067.0627.001.047' : firstValidInscricao,
+      inscricaoPadrao: defaultInscricao,
       titulares: [],
       imoveis,
     };

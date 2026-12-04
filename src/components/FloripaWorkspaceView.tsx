@@ -1,14 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   AlertCircle,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
-  ExternalLink,
-  FileText,
-  QrCode,
-  Search,
 } from 'lucide-react';
 import type { ImovelPlanilha, TitularVinculado } from '../data/cities.ts';
 import type {
@@ -16,71 +12,144 @@ import type {
   EmissaoGuiaResponse,
   LancamentoItem,
 } from '../types/tributos.ts';
+import { formatBRL, formatCpfCnpj, formatDateBR } from '../utils/formatters.ts';
 import {
-  formatBRL,
-  formatCpfCnpj,
-  formatDateBR,
-  formatInscricaoInput,
-} from '../utils/formatters.ts';
+  BoletosChecklistSection,
+  type BoletoEmissaoResult,
+  type BoletoOptionItem,
+} from './BoletosChecklistSection.tsx';
 
 interface FloripaWorkspaceViewProps {
-  inscricao: string;
-  onInscricaoChange: (value: string) => void;
-  onConsultar: (inscricaoValue: string) => void;
   loading: boolean;
   error: string | null;
   data: ConsultaGuiaResponse | null;
   titulares: TitularVinculado[];
   imoveis?: ImovelPlanilha[];
-  emissoesByDebito: Record<number, EmissaoGuiaResponse>;
-  emitindoDebitoId: number | null;
-  emissaoErroByDebito: Record<number, string>;
-  onEmitirGuia: (item: LancamentoItem) => void;
+  onRetry: () => void;
+}
+
+async function emitFloripaIndividual(
+  data: ConsultaGuiaResponse,
+  item: LancamentoItem,
+): Promise<BoletoEmissaoResult> {
+  if (!item.convenioId) {
+    throw new Error(`Convênio de emissão não configurado para ${item.abreviatura}.`);
+  }
+  const response = await fetch('/api/emitir-guia', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      token: data.sessionToken,
+      debitoId: item.id,
+      idConvenio: item.convenioId,
+      idContribuinte: data.imovel.idContribuinte,
+    }),
+  });
+  const payload = (await response.json()) as EmissaoGuiaResponse & { error?: string };
+  if (!response.ok) {
+    throw new Error(payload.error || 'Não foi possível emitir o boleto oficial.');
+  }
+  return {
+    pdfProxyUrl: payload.pdfProxyUrl ?? null,
+    fallbackUrl: payload.urlDocumento ?? null,
+    linhaDigitavel: payload.representacaoNumerica ?? null,
+    qrCodePix: payload.qrCodePix ?? null,
+  };
+}
+
+async function emitFloripaUnificada(data: ConsultaGuiaResponse): Promise<BoletoEmissaoResult> {
+  if (!data.guiaIptu || !data.guiaTcrs || !data.unificadaConvenioId) {
+    throw new Error('Guia unificada indisponível para estes lançamentos.');
+  }
+  const response = await fetch('/api/emitir-guia-unificada', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      token: data.sessionToken,
+      idsDebitos: [data.guiaIptu.id, data.guiaTcrs.id],
+      idConvenio: data.unificadaConvenioId,
+      idContribuinte: data.imovel.idContribuinte,
+    }),
+  });
+  const payload = (await response.json()) as EmissaoGuiaResponse & { error?: string };
+  if (!response.ok) {
+    throw new Error(payload.error || 'Não foi possível emitir a guia unificada oficial.');
+  }
+  return {
+    pdfProxyUrl: payload.pdfProxyUrl ?? null,
+    fallbackUrl: payload.urlDocumento ?? null,
+    linhaDigitavel: payload.representacaoNumerica ?? null,
+    qrCodePix: payload.qrCodePix ?? null,
+  };
 }
 
 export function FloripaWorkspaceView({
-  inscricao,
-  onInscricaoChange,
-  onConsultar,
   loading,
   error,
   data,
   titulares,
   imoveis = [],
-  emissoesByDebito,
-  emitindoDebitoId,
-  emissaoErroByDebito,
-  onEmitirGuia,
+  onRetry,
 }: FloripaWorkspaceViewProps) {
   const [expanded, setExpanded] = useState(false);
   const [copiedTotal, setCopiedTotal] = useState(false);
-  const [copiedPixDebitoId, setCopiedPixDebitoId] = useState<number | null>(null);
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    onConsultar(inscricao);
-  }
 
   async function handleCopyTotal() {
     if (!data) return;
     try {
       await navigator.clipboard.writeText(formatBRL(data.valorTotal));
       setCopiedTotal(true);
-      setTimeout(() => setCopiedTotal(false), 1800);
+      window.setTimeout(() => setCopiedTotal(false), 1800);
     } catch {
       // Clipboard blocked in restricted frames
     }
   }
 
-  async function handleCopyPix(debitoId: number, pixCode: string) {
-    try {
-      await navigator.clipboard.writeText(pixCode);
-      setCopiedPixDebitoId(debitoId);
-      setTimeout(() => setCopiedPixDebitoId(null), 1800);
-    } catch {
-      // Clipboard blocked in restricted frames
+  const boletoOptions = useMemo<BoletoOptionItem[]>(() => {
+    if (!data) return [];
+    const list: BoletoOptionItem[] = [];
+
+    if (data.guiaIptu) {
+      const item = data.guiaIptu;
+      list.push({
+        key: `floripa-iptu-${item.id}`,
+        categoria: 'IPTU',
+        titulo: `IPTU — ${item.parcela}`,
+        detalhe: `${item.descricaoCredito} · Venc. ${formatDateBR(item.dataVencimento)}`,
+        valor: item.valorFinal,
+        filename: `florianopolis-iptu-${item.ano}.pdf`,
+        onEmitir: () => emitFloripaIndividual(data, item),
+      });
     }
-  }
+
+    if (data.guiaTcrs) {
+      const item = data.guiaTcrs;
+      list.push({
+        key: `floripa-tcrs-${item.id}`,
+        categoria: 'Taxas',
+        titulo: `Taxas (TCRS) — ${item.parcela}`,
+        detalhe: `${item.descricaoCredito} · Venc. ${formatDateBR(item.dataVencimento)}`,
+        valor: item.valorFinal,
+        filename: `florianopolis-taxas-tcrs-${item.ano}.pdf`,
+        onEmitir: () => emitFloripaIndividual(data, item),
+      });
+    }
+
+    if (data.guiaIptu && data.guiaTcrs && data.unificadaConvenioId) {
+      const vencUnif = formatDateBR(data.guiaIptu.dataVencimento);
+      list.push({
+        key: `floripa-unificada-${data.guiaIptu.id}-${data.guiaTcrs.id}`,
+        categoria: 'Unificado',
+        titulo: 'Boleto Unificado (IPTU + Taxas)',
+        detalhe: `Guia conjunta IPTU + TCRS · Venc. ${vencUnif}`,
+        valor: data.valorTotal,
+        filename: `florianopolis-unificado-iptu-taxas-${data.guiaIptu.ano}.pdf`,
+        onEmitir: () => emitFloripaUnificada(data),
+      });
+    }
+
+    return list;
+  }, [data]);
 
   function renderExpandedItem(label: string, item: LancamentoItem | null) {
     if (!item) {
@@ -94,120 +163,62 @@ export function FloripaWorkspaceView({
       );
     }
 
-    const emissao = emissoesByDebito[item.id] ?? null;
-    const emissaoErro = emissaoErroByDebito[item.id] ?? null;
-    const isEmitindo = emitindoDebitoId === item.id;
-
     return (
-      <div className="flex flex-col justify-between gap-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5">
-        <div className="space-y-3">
-          <div className="flex items-baseline justify-between gap-2">
-            <div>
-              <p className="text-[13px] font-semibold text-[var(--text)]">{item.abreviatura}</p>
-              <p className="text-[12px] text-[var(--muted)]">{item.descricaoCredito}</p>
-            </div>
-            <span className="font-mono text-[12px] tabular-nums text-[var(--muted)]">
-              {item.ano}
-            </span>
+      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5 space-y-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <div>
+            <p className="text-[13px] font-semibold text-[var(--text)]">{item.abreviatura}</p>
+            <p className="text-[12px] text-[var(--muted)]">{item.descricaoCredito}</p>
           </div>
+          <span className="font-mono text-[12px] tabular-nums text-[var(--muted)]">
+            {item.ano}
+          </span>
+        </div>
 
-          <div className="grid grid-cols-3 gap-3 border-t border-[var(--border)] pt-3 text-[12px]">
-            <div>
-              <p className="text-[var(--muted)]">Lançado</p>
-              <p className="mt-0.5 font-mono tabular-nums text-[var(--text)]">
-                {formatBRL(item.valorLancado)}
-              </p>
-            </div>
-            <div>
-              <p className="text-[var(--muted)]">
-                {item.descontoPercentual ? `Desconto (${item.descontoPercentual}%)` : 'Desconto'}
-              </p>
-              <p className="mt-0.5 font-mono tabular-nums text-[var(--muted)]">
-                {item.valorDesconto > 0 ? `- ${formatBRL(item.valorDesconto)}` : '—'}
-              </p>
-            </div>
-            <div>
-              <p className="text-[var(--muted)]">Vencimento</p>
-              <p className="mt-0.5 font-mono tabular-nums text-[var(--text)]">
-                {formatDateBR(item.dataVencimento)}
-              </p>
-            </div>
+        <div className="grid grid-cols-3 gap-3 border-t border-[var(--border)] pt-3 text-[12px]">
+          <div>
+            <p className="text-[var(--muted)]">Lançado</p>
+            <p className="mt-0.5 font-mono tabular-nums text-[var(--text)]">
+              {formatBRL(item.valorLancado)}
+            </p>
+          </div>
+          <div>
+            <p className="text-[var(--muted)]">
+              {item.descontoPercentual ? `Desconto (${item.descontoPercentual}%)` : 'Desconto'}
+            </p>
+            <p className="mt-0.5 font-mono tabular-nums text-[var(--emerald)]">
+              {item.valorDesconto > 0 ? `- ${formatBRL(item.valorDesconto)}` : '—'}
+            </p>
+          </div>
+          <div>
+            <p className="text-[var(--muted)]">Valor Final</p>
+            <p className="mt-0.5 font-mono font-semibold tabular-nums text-[var(--text)]">
+              {formatBRL(item.valorFinal)}
+            </p>
           </div>
         </div>
 
-        <div className="space-y-2.5 border-t border-[var(--border)] pt-3">
-          {item.convenioId && (
-            <button
-              type="button"
-              onClick={() => onEmitirGuia(item)}
-              disabled={isEmitindo}
-              className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 text-[12px] font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <FileText className="h-3.5 w-3.5 text-[var(--muted)]" />
-              <span>
-                {isEmitindo ? 'Gerando boleto...' : `Emitir boleto (${item.abreviatura})`}
-              </span>
-            </button>
-          )}
-
-          {emissaoErro && <p className="text-[12px] text-red-400">{emissaoErro}</p>}
-
-          {emissao && (
-            <div className="space-y-2 rounded-md border border-[var(--border)] bg-[var(--surface-raised)] p-3 text-[12px]">
-              <p className="text-[var(--muted)]">
-                Protocolo:{' '}
-                <span className="font-mono tabular-nums text-[var(--text)]">
-                  {emissao.protocoloEmissao ?? '—'}
-                </span>
-              </p>
-              {emissao.representacaoNumerica && (
-                <p className="font-mono text-[11px] tabular-nums text-[var(--muted)] break-all">
-                  {emissao.representacaoNumerica}
-                </p>
-              )}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                {emissao.qrCodePix && (
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyPix(item.id, emissao.qrCodePix!)}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12px] text-[var(--text)] hover:bg-[var(--surface-hover)]"
-                  >
-                    {copiedPixDebitoId === item.id ? (
-                      <Check className="h-3.5 w-3.5 text-[var(--emerald)]" />
-                    ) : (
-                      <QrCode className="h-3.5 w-3.5 text-[var(--muted)]" />
-                    )}
-                    <span>{copiedPixDebitoId === item.id ? 'PIX copiado' : 'Copiar PIX'}</span>
-                  </button>
-                )}
-                {emissao.urlDocumento && (
-                  <a
-                    href={emissao.urlDocumento}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--blue-border)] bg-[var(--blue-bg)] px-3 text-[12px] font-medium text-[var(--blue)] hover:brightness-110"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    <span>Abrir boleto PDF</span>
-                  </a>
-                )}
-              </div>
-            </div>
-          )}
+        <div className="border-t border-[var(--border)] pt-2.5 text-[11px] text-[var(--muted)]">
+          {item.parcela} · Vencimento{' '}
+          <span className="font-mono tabular-nums text-[var(--text)]">
+            {formatDateBR(item.dataVencimento)}
+          </span>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="h-full overflow-y-auto p-5 sm:p-8">
+    <div className="portal-scroll-panel h-full overflow-y-auto p-5 sm:p-8">
       <div className="mx-auto max-w-[920px] space-y-5">
-        {/* Cabeçalho discreto da cidade + inscrição */}
-        <div className="flex flex-col justify-between gap-4 border-b border-[var(--border)] pb-5 sm:flex-row sm:items-end">
+        {/* Cabeçalho limpo sem filtros */}
+        <div className="border-b border-[var(--border)] pb-5">
           <div className="space-y-1">
-            <p className="text-[12px] text-[var(--muted)]">Santa Catarina · Guia com menor vencimento</p>
+            <p className="text-[12px] text-[var(--muted)]">
+              Santa Catarina · Guias em aberto
+            </p>
             <h1 className="text-[22px] font-semibold tracking-tight text-[var(--text)]">
-              Florianópolis
+              Florianópolis/SC
             </h1>
             {data && data.valorTotal > 0 && data.imovel.nomeContribuinte && (
               <p className="text-[13px] text-[var(--muted)]">
@@ -221,34 +232,6 @@ export function FloripaWorkspaceView({
               </p>
             )}
           </div>
-
-          <form onSubmit={handleSubmit} className="flex flex-col gap-2 sm:flex-row sm:items-end">
-            <div className="flex flex-col gap-1">
-              <label
-                htmlFor="workspace-inscricao"
-                className="text-[11px] font-medium text-[var(--muted)]"
-              >
-                Inscrição Imobiliária
-              </label>
-              <input
-                id="workspace-inscricao"
-                type="text"
-                inputMode="numeric"
-                value={inscricao}
-                onChange={(e) => onInscricaoChange(formatInscricaoInput(e.target.value))}
-                placeholder="51.67.067.0627.001.047"
-                className="h-9 w-full rounded-[7px] border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-[13px] tabular-nums text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--blue)] focus:outline-none sm:w-52"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={loading || !inscricao.trim()}
-              className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 text-[13px] font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap shrink-0"
-            >
-              <Search className="h-3.5 w-3.5 text-[var(--muted)]" />
-              <span>{loading ? 'Buscando...' : 'Consultar'}</span>
-            </button>
-          </form>
         </div>
 
         {/* Erro */}
@@ -258,7 +241,7 @@ export function FloripaWorkspaceView({
             className="flex flex-col justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 text-[var(--text)] sm:flex-row sm:items-center"
           >
             <div className="flex items-start gap-2.5">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]" />
               <div className="space-y-0.5">
                 <p className="text-[13px] font-medium">Não foi possível consultar Florianópolis</p>
                 <p className="text-[12px] text-[var(--muted)]">{error}</p>
@@ -266,7 +249,7 @@ export function FloripaWorkspaceView({
             </div>
             <button
               type="button"
-              onClick={() => onConsultar(inscricao)}
+              onClick={onRetry}
               className="h-8 rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-3 text-[12px] text-[var(--text)] hover:bg-[var(--surface-hover)] whitespace-nowrap shrink-0"
             >
               Tentar novamente
@@ -294,7 +277,7 @@ export function FloripaWorkspaceView({
           </div>
         )}
 
-        {/* Card Principal (único e sereno) */}
+        {/* Card Principal (padrão visual unificado) */}
         {!loading && data && (
           <section
             aria-label="Resumo da guia"
@@ -311,7 +294,7 @@ export function FloripaWorkspaceView({
                   </p>
                   <p className="text-[12px] text-[var(--muted)]">
                     {!data.guiaIptu && !data.guiaTcrs
-                      ? 'Sem guias — aba de guias acessada sem pendências em aberto'
+                      ? 'Sem guias em aberto'
                       : 'IPTU + Taxas'}
                   </p>
                 </div>
@@ -344,7 +327,7 @@ export function FloripaWorkspaceView({
               </div>
             </div>
 
-            {/* Descrição cadastral no formato exato solicitado + ações discretas */}
+            {/* Rodapé cadastral + ações */}
             <div className="flex flex-col justify-between gap-4 border-t border-[var(--border)] bg-[var(--surface-raised)]/60 px-6 py-4 sm:flex-row sm:items-end">
               <div className="space-y-0.5 text-[12px] leading-relaxed text-[var(--muted)]">
                 <p className="text-[var(--text)]">{data.imovel.enderecoFormatado}</p>
@@ -406,7 +389,12 @@ export function FloripaWorkspaceView({
           </section>
         )}
 
-        {/* Conteúdo abaixo só aparece quando o usuário clica em Expandir */}
+        {/* Listinha de boletos logo abaixo do card principal */}
+        {!loading && data && (
+          <BoletosChecklistSection key={data.inscricaoConsultada} items={boletoOptions} />
+        )}
+
+        {/* Detalhes e cadastros abaixo apenas quando clicado em Expandir */}
         {!loading && data && expanded && (
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -418,7 +406,7 @@ export function FloripaWorkspaceView({
               <section className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
                 <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-raised)] px-4 py-2.5">
                   <p className="text-[12px] font-medium text-[var(--text)]">
-                    Imóveis da Planilha em Florianópolis (Nº Cadastro Prefeitura)
+                    Imóveis cadastrados em Florianópolis
                   </p>
                   <span className="font-mono text-[11px] tabular-nums text-[var(--muted)]">
                     {imoveis.length} {imoveis.length === 1 ? 'imóvel' : 'imóveis'}
@@ -436,23 +424,9 @@ export function FloripaWorkspaceView({
                           {im.situacao || '—'} · Matrícula: {im.matricula || '—'}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        <span className="font-mono tabular-nums text-[var(--muted)]">
-                          {im.cadastroPrefeitura || '—'}
-                        </span>
-                        {im.cadastroPrefeitura && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onInscricaoChange(formatInscricaoInput(im.cadastroPrefeitura));
-                              onConsultar(im.cadastroPrefeitura);
-                            }}
-                            className="rounded border border-[var(--border)] bg-[var(--surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--blue)] hover:bg-[var(--blue-bg)]"
-                          >
-                            Consultar
-                          </button>
-                        )}
-                      </div>
+                      <span className="font-mono tabular-nums text-[var(--muted)] shrink-0">
+                        {im.cadastroPrefeitura || '—'}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -463,7 +437,7 @@ export function FloripaWorkspaceView({
               <section className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
                 <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-raised)] px-4 py-2.5">
                   <p className="text-[12px] font-medium text-[var(--text)]">
-                    Outros CNPJs / CPFs cadastrados em Florianópolis (consulta pública exige Inscrição Imobiliária acima)
+                    CNPJs / CPFs vinculados em Florianópolis
                   </p>
                 </div>
                 <div className="divide-y divide-[var(--border)]">
